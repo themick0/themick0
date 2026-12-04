@@ -64,6 +64,21 @@ test('HTML export retains content and produces semantic sections and lists', () 
   );
 });
 
+test('ABOUT starts a section after the intro and ends at the next section', () => {
+  const cv = parseCvHtml(source.replace('<p>Summary</p>', '<p>ABOUT</p>'));
+  assert.deepEqual(cv.intro.map(textOf), [
+    'Software Engineer',
+    'Remote | UTC+7',
+  ]);
+  assert.deepEqual(cv.sections[0], {
+    title: 'ABOUT',
+    blocks: [
+      { kind: 'paragraph', text: [{ text: 'Builds APIs & interfaces.' }] },
+    ],
+  });
+  assert.equal(cv.sections[1].title, 'Experience');
+});
+
 test('inline links retain labels, surrounding whitespace and distinct destinations', () => {
   const cv = parseCvHtml(
     source

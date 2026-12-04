@@ -6,7 +6,7 @@ import { load } from 'cheerio';
 import { cvDocumentId } from '../cv.config.mjs';
 
 const sectionHeading =
-  /^(Summary|Profile|Technical Skills|Skills|Experience|Professional Experience|Work Experience|Education|Languages|Certifications|Projects)$/i;
+  /^(About|Summary|Profile|Technical Skills|Skills|Experience|Professional Experience|Work Experience|Education|Languages|Certifications|Projects)$/i;
 const experienceHeading =
   /^(Experience|Professional Experience|Work Experience)$/i;
 

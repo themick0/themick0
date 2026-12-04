@@ -93,7 +93,9 @@ test('CV source links work without JavaScript and preserve their labels', async 
   await expect(
     page.locator('.cv-intro a[href^="mailto:"]'),
   ).not.toHaveAttribute('target', '_blank');
-  await expect(
-    page.locator('.cv-intro a[href="https://themick0.com/"]'),
-  ).not.toHaveAttribute('target', '_blank');
+  for (const link of await page
+    .locator('.cv-intro a[href="https://themick0.com/"]')
+    .all()) {
+    await expect(link).not.toHaveAttribute('target', '_blank');
+  }
 });
