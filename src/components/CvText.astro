@@ -14,8 +14,9 @@ const socialUrls = new Set(
 ---
 
 {
-  runs.map(({ text, href }) => {
-    if (!href) return text;
+  runs.map(({ text, href, bold }) => {
+    const label = bold ? <strong>{text}</strong> : text;
+    if (!href) return label;
     const url = new URL(href);
     const external =
       ['https:', 'http:'].includes(url.protocol) &&
@@ -33,7 +34,7 @@ const socialUrls = new Set(
         rel={rel || undefined}
         aria-label={external ? `${text} (opens in a new tab)` : undefined}
       >
-        {text}
+        {label}
       </a>
     );
   })

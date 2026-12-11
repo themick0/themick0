@@ -265,8 +265,15 @@ assert.deepEqual(
       text: cvPage(node).text(),
       href: cvPage(node).attr('href'),
     })),
-  cvRuns.filter(({ href }) => href),
+  cvRuns.filter(({ href }) => href).map(({ text, href }) => ({ text, href })),
   'CV links must preserve their labels, destinations and document order.',
+);
+assert.deepEqual(
+  cvPage('.cv-intro strong, .cv-section strong')
+    .toArray()
+    .map((node) => cvPage(node).text()),
+  cvRuns.filter(({ bold }) => bold).map(({ text }) => text),
+  'CV emphasis must match the source document.',
 );
 assert.deepEqual(
   await readFile(path.join(output, 'cv.pdf')),

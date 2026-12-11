@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { cvSource } from '../cv.config.mjs';
 import { parseCvHtml, syncCv } from './sync-cv.mjs';
 
 const source = `<!doctype html><html><body>
@@ -22,17 +23,6 @@ const source = `<!doctype html><html><body>
   <p>Languages</p>
   <p>English</p>
 </body></html>`;
-const pdf = Buffer.from('%PDF-1.7\nExample export\n%%EOF\n');
-
-function exportResponse(format, html = source, document = pdf) {
-  return new Response(format === 'html' ? html : document, {
-    headers: {
-      'content-type':
-        format === 'html' ? 'text/html; charset=utf-8' : 'application/pdf',
-    },
-  });
-}
-
 const textOf = (runs) => runs.map((run) => run.text).join('');
 const linksOf = (runs) => runs.filter((run) => run.href);
 
@@ -210,72 +200,46 @@ test('empty or unrecognized exports cannot become a published CV', () => {
   }
 });
 
-test('sync refreshes both files from the same configured document', async (t) => {
+test('sync reads the local Word document and copies its matching PDF', async (t) => {
   const outputDirectory = await mkdtemp(path.join(os.tmpdir(), 'cv-sync-'));
   t.after(() => rm(outputDirectory, { recursive: true, force: true }));
-  const requested = [];
-  await syncCv({
-    outputDirectory,
-    fetchImpl: async (url) => {
-      requested.push(new URL(url));
-      return exportResponse(new URL(url).searchParams.get('format'));
-    },
-  });
-  assert.equal(requested[0].pathname, requested[1].pathname);
-  assert.deepEqual(
-    new Set(requested.map((url) => url.searchParams.get('format'))),
-    new Set(['html', 'pdf']),
+  await syncCv({ outputDirectory });
+  const cv = JSON.parse(
+    await readFile(path.join(outputDirectory, 'content.json'), 'utf8'),
   );
-  assert.deepEqual(
-    JSON.parse(
-      await readFile(path.join(outputDirectory, 'content.json'), 'utf8'),
+  assert.ok(
+    cv.intro
+      .map(textOf)
+      .some((line) => line.includes('Senior Software Engineer')),
+  );
+  assert.ok(
+    cv.sections.some(({ blocks }) =>
+      blocks.some(
+        (block) =>
+          block.kind === 'list' &&
+          block.items.some((item) => item.some((run) => run.bold)),
+      ),
     ),
-    parseCvHtml(source),
   );
-  assert.deepEqual(await readFile(path.join(outputDirectory, 'cv.pdf')), pdf);
+  assert.deepEqual(
+    await readFile(path.join(outputDirectory, 'cv.pdf')),
+    await readFile(cvSource + '.pdf'),
+  );
 });
 
-test('failed exports reject the build and preserve the previous snapshot', async (t) => {
+test('missing or invalid inputs leave the previous snapshot intact', async (t) => {
   const outputDirectory = await mkdtemp(path.join(os.tmpdir(), 'cv-failure-'));
   t.after(() => rm(outputDirectory, { recursive: true, force: true }));
-  await writeFile(
-    path.join(outputDirectory, 'content.json'),
-    'previous content',
-  );
-  await writeFile(path.join(outputDirectory, 'cv.pdf'), pdf);
-  for (const invalid of [
-    'invalid-pdf',
-    'incomplete-html',
-    'html-wrong-mime',
-    'pdf-wrong-mime',
-    'http-error',
-  ]) {
-    await assert.rejects(
-      syncCv({
-        outputDirectory,
-        fetchImpl: async (url) => {
-          const format = new URL(url).searchParams.get('format');
-          if (invalid === 'http-error')
-            return new Response('Unavailable', { status: 503 });
-          if (
-            (invalid === 'html-wrong-mime' && format === 'html') ||
-            (invalid === 'pdf-wrong-mime' && format === 'pdf')
-          )
-            return new Response('<html>Sign in</html>', {
-              headers: { 'content-type': 'text/plain' },
-            });
-          return exportResponse(
-            format,
-            invalid === 'incomplete-html' ? '' : source,
-            invalid === 'invalid-pdf' ? Buffer.from('not a PDF') : pdf,
-          );
-        },
-      }),
-    );
-    assert.equal(
-      await readFile(path.join(outputDirectory, 'content.json'), 'utf8'),
-      'previous content',
-    );
-    assert.deepEqual(await readFile(path.join(outputDirectory, 'cv.pdf')), pdf);
+  const source = path.join(outputDirectory, 'input');
+  const contentFile = path.join(outputDirectory, 'content.json');
+  const pdfFile = path.join(outputDirectory, 'cv.pdf');
+  await writeFile(contentFile, 'previous content');
+  await writeFile(pdfFile, 'previous PDF');
+  await copyFile(cvSource + '.docx', source + '.docx');
+  for (const pdf of [undefined, 'not a PDF']) {
+    if (pdf) await writeFile(source + '.pdf', pdf);
+    await assert.rejects(syncCv({ outputDirectory, source }));
+    assert.equal(await readFile(contentFile, 'utf8'), 'previous content');
+    assert.equal(await readFile(pdfFile, 'utf8'), 'previous PDF');
   }
 });

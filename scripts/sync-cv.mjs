@@ -1,9 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
+import mammoth from 'mammoth';
 import { load } from 'cheerio';
-import { cvDocumentId } from '../cv.config.mjs';
+import { cvSource } from '../cv.config.mjs';
 
 const sectionHeading =
   /^(About|Summary|Profile|Technical Skills|Skills|Experience|Professional Experience|Work Experience|Education|Languages|Certifications|Projects)$/i;
@@ -56,7 +56,7 @@ function trimRuns(runs) {
   return runs;
 }
 
-// Retain text and safe links, without importing Google's markup or styles.
+// Preserve document text, emphasis and safe links.
 export function parseCvHtml(html) {
   const $ = load(html);
   $('script, style, template, noscript').remove();
@@ -98,15 +98,16 @@ export function parseCvHtml(html) {
     }
     runs = [];
   };
-  const visit = (node, href) => {
+  const visit = (node, href, bold = false) => {
     if (node.type === 'text') {
       let text = node.data.replace(/\s+/gu, ' ');
       const previous = runs.at(-1);
       if (previous?.text.endsWith(' ') && text.startsWith(' '))
         text = text.slice(1);
       if (!text) return;
-      if (previous && previous.href === href) previous.text += text;
-      else runs.push(href ? { text, href } : { text });
+      if (previous && previous.href === href && Boolean(previous.bold) === bold)
+        previous.text += text;
+      else runs.push({ text, ...(href && { href }), ...(bold && { bold }) });
       return;
     }
     if (node.type !== 'tag') return;
@@ -120,14 +121,17 @@ export function parseCvHtml(html) {
     if (node.name === 'li') listItem = nextListItem++;
     const destination =
       node.name === 'a' ? linkDestination(node.attribs.href) : href;
-    for (const child of node.children) visit(child, destination);
+    const emphasis = bold || node.name === 'strong' || node.name === 'b';
+    for (const child of node.children) visit(child, destination, emphasis);
     if (block) flush();
     listItem = parentListItem;
   };
   for (const child of $('body').contents().toArray()) visit(child);
   flush();
 
-  const name = plainText(lines.shift()?.runs ?? []);
+  const nameRuns = lines.shift()?.runs ?? [];
+  const name = plainText(nameRuns);
+  const nameHref = nameRuns.length === 1 ? nameRuns[0].href : undefined;
   const intro = [];
   const sections = [];
   let section;
@@ -180,49 +184,18 @@ export function parseCvHtml(html) {
       'CV export is incomplete or its section headings are not recognized.',
     );
   }
-  return { name, intro, sections };
-}
-
-async function fetchExport(format, fetchImpl) {
-  const url = `https://docs.google.com/document/d/${cvDocumentId}/export?format=${format}`;
-  let failure;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetchImpl(url, {
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!response.ok)
-        throw new Error(
-          `CV ${format} export returned HTTP ${response.status}.`,
-        );
-      const mime = format === 'pdf' ? 'application/pdf' : 'text/html';
-      if (
-        !response.headers.get('content-type')?.toLowerCase().startsWith(mime)
-      ) {
-        throw new Error(`CV ${format} export did not return ${mime}.`);
-      }
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (!bytes.length || bytes.length > 10 * 1024 * 1024) {
-        throw new Error(`CV ${format} export has an unexpected size.`);
-      }
-      return bytes;
-    } catch (error) {
-      failure = error;
-      if (attempt < 2) await delay(500 * (attempt + 1));
-    }
-  }
-  throw failure;
+  return { name, nameHref, intro, sections };
 }
 
 export async function syncCv({
   outputDirectory = '.generated/cv',
-  fetchImpl = fetch,
+  source = cvSource,
 } = {}) {
-  const [html, pdf] = await Promise.all([
-    fetchExport('html', fetchImpl),
-    fetchExport('pdf', fetchImpl),
+  const [document, pdf] = await Promise.all([
+    mammoth.convertToHtml({ path: source + '.docx' }),
+    readFile(source + '.pdf'),
   ]);
-  const content = parseCvHtml(html.toString('utf8'));
+  const content = parseCvHtml(document.value);
   if (
     pdf.subarray(0, 5).toString() !== '%PDF-' ||
     !pdf.includes(Buffer.from('%%EOF'))

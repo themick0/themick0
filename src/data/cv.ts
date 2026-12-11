@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-export type CvText = { text: string; href?: string }[];
+export type CvText = { text: string; href?: string; bold?: boolean }[];
 
 type CvBlock =
   | { kind: 'paragraph' | 'heading'; text: CvText }
@@ -8,6 +8,7 @@ type CvBlock =
 
 interface Cv {
   name: string;
+  nameHref?: string;
   intro: CvText[];
   sections: { title: string; blocks: CvBlock[] }[];
 }

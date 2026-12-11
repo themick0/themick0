@@ -6,11 +6,12 @@ import { readCv } from '../data/cv';
 import { pathTo } from '../lib/paths';
 
 const cv = await readCv();
+const nameRuns = [{ text: cv.name, href: cv.nameHref }];
 ---
 
 <BaseLayout
   title={`CV — ${cv.name}`}
-  description="Peter Mikheev’s CV: professional experience, technical skills, education and languages. Read online or download the PDF."
+  description="Peter Mikheev’s software engineering experience in backend services, web applications, wallets, SDKs and AI workflow automation."
   casePage
 >
   <Header />
@@ -29,7 +30,7 @@ const cv = await readCv();
     </nav>
     <header class="cv-heading">
       <p class="section-heading">Curriculum vitae</p>
-      <h1>{cv.name}<span class="accent">.</span></h1>
+      <h1><CvText runs={nameRuns} /><span class="accent">.</span></h1>
       <!--email_off-->
       {
         cv.intro.map((line, index) => (
